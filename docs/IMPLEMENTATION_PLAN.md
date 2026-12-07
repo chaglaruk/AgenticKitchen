@@ -2,6 +2,12 @@
 
 Status terms are strict: **Implemented and integrated** means a production entry point invokes the feature. A class without that call path is **Foundation only**. Automated verification and physical-device verification remain separate evidence classes.
 
+## Latest product checkpoint — 2026-12-07 reconciliation
+
+The 2026-10-06 local report `AgenticKitchen_v13_physical_gate_report.md` records **CLOSED — PASS** for the Play Internal v13 and Samsung acceptance at runtime SHA `b4dfa9094def64779ab8ff7d1d2f4c3c78727b97`. It records successful replacement upload-key use, Internal versionCode 13 / completed, in-place Play update from v12 to v13, preserved app signing identity and data, saved slice re-prepare, missing-stock preparation, unknown ladle fail-closed, saved-recipe count/persistence and scheduled-wait controls. The report was retrieved and read on 2026-12-07; its underlying October screenshots/XML and live Play track have not been independently re-audited in that session. Specifically, missing-stock UI was reported physically tested; zero-row behavior is supported by prior emulator evidence, not explicitly demonstrated as a separate physical review in this report.
+
+Do not repeat the key reset, v13 publication, or the full old test suite. Reuse the original local evidence if available and record only material missing evidence. The next development slice is **Receipt-specific import**, then Meal Planner, UI/themes/motion and final regression, in accordance with `docs/ROADMAP.md`. Production AI Access remains parallel. Notifications are deferred. No runtime source or build-version change is made by this reconciliation.
+
 ## Current truth
 
 | Area | Status | Evidence / gap |
@@ -18,7 +24,7 @@ Status terms are strict: **Implemented and integrated** means a production entry
 | Android resource localization | Foundation only | Persistent English/Turkish selection exists, but `L` and hardcoded Compose text remain; migration to Android resources is incomplete. Known recipe difficulty values are localized at runtime. |
 | Vision privacy and safety | Experimental, runtime-hardened; ingredient-photo path physically accepted | Ingredient image capture requires explicit disclosure/consent and user review. Provider-boundary policy removes low-confidence detections and prevents cooking photos from producing definitive heat, serving, doneness, or safety decisions without manual confirmation. The primary Interactions endpoint uses `/v1beta/interactions`; the narrow `generateContent` fallback remains limited to primary `InvalidResponse`. Independent physical evidence proves two real Gemini `SHOPPING_PHOTO_200_SUCCESS` calls, candidate review, reject-without-insertion, repeat, explicit confirmation, and pantry insertion. |
 | Operations idle-state rendering | Implemented and physically accepted | `READY`, `COMPLETED`, and `ENDED` cooking panels render only with an active `RecipeActive` plan; `RUNNING`, `PAUSED`, and `ERROR` retain visibility without plan context. Final physical evidence on `b5f751b...` proves the true idle screen contains only idle copy and no stale recipe/terminal/READY panel text. |
-| Notifications | Planned | Notification support was intentionally deferred until cooking-session physical acceptance; that gate is now closed, so notification work may proceed next. |
+| Notifications | Planned | Deferred to advanced UX; the active product sequence is Receipt-specific import, Meal Planner, UI/themes/motion, then final regression. |
 
 ## Ordered work
 
@@ -48,7 +54,7 @@ Status terms are strict: **Implemented and integrated** means a production entry
 - [x] Complete successful real-Gemini ingredient detection → review → reject once → repeat → explicit confirmation → pantry insertion.
 - [x] Complete one concise RUNNING force-stop/cold-relaunch recovery proof.
 - [x] Correct Operations idle rendering so stale READY/terminal panels cannot coexist with the empty idle state, and physically verify the final state.
-- [ ] Add notification support now that cooking-session physical acceptance is complete.
+- [ ] Add notification support in the later advanced-UX workstream; do not displace Receipt-specific import.
 - [ ] Complete app-wide screenshot/accessibility acceptance at font scale `0.8` for any future broad UI release gate; do not reinterpret this as reopening the targeted acceptance set already closed above.
 - [x] Reconcile the targeted completion claims with production entry points, automated evidence, and visible physical evidence before closing the physical-acceptance gate.
 
