@@ -143,7 +143,7 @@ Text/known-format parsing should be deterministic where practical; AI is a fallb
 
 ## Phase 7 — My Recipes
 
-**Current checkpoint: PHYSICAL CORE VERIFIED on v12 / `d1874e2`; acceptance-found domain fixes are pending exact-head delta verification.** Save/open/delete/persistence/navigation/session recovery/cook-count were physically verified. The same acceptance run exposed two real edge cases: saved AI recipes using count-style units such as `slice/dilim` could be blocked on re-prepare, and zero-quantity pantry rows could be misclassified as review-required instead of missing. The v13 fix keeps normal imports fail-closed for truly unknown units, recognizes `slice/dilim` as count units, lets already-saved recipes proceed to the normal shortage path when pantry measurement dimensions cannot be converted safely, and treats zero stock as valid non-negative pantry state. Do not advance this phase to CLOSED until the v13 delta is physically checked.
+**Current checkpoint: v13 Play + Samsung physical gate reported CLOSED — PASS on 2026-10-06 (runtime SHA `b4dfa909`).** The retrieved handoff report records Play Internal versionCode 13 completed, in-place Samsung update, saved `slice/dilim` re-prepare, missing-stock preparation, unknown `ladle` fail-closed, My Recipes persistence/cook-count and scheduled-wait controls. The original raw screenshot/XML archive is not available in the 2026-12-07 reconciliation; the independent audit of those particular artifacts remains outstanding. Zero-stock classification was previously emulator-verified; the physical report explicitly documents absent-stock rather than a separate zero-row test. Do not rerun the whole v13 gate: recover existing evidence and fill only material gaps if needed. Proceed next to Receipt-specific import; preserve all accepted runtime behavior.
 
 Unify useful recipes without turning the product into a content feed.
 
@@ -326,9 +326,9 @@ For commercial release, introduce only the minimal Google Play purchase/entitlem
 
 ## Execution order
 
-Current feature sequence after the closed Recipe Import gate:
+Current feature sequence (My Recipes v13 gate reported complete; original artifact audit outstanding):
 
-1. **My Recipes runtime/UI/nav/save/open/delete/cook completion.**
+1. **My Recipes**: v13 gate reported complete; recover missing evidence without repeating completed work.
 2. **Receipt-specific import completion.**
 3. **Meal Planner.**
 4. **UI / themes / motion work.**
