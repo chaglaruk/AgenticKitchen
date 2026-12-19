@@ -130,6 +130,7 @@ import com.agentickitchen.android.RecipeImportState
 import com.agentickitchen.shared.ai.ImportedRecipe
 import com.agentickitchen.android.searchIngredientCatalog
 import com.agentickitchen.shared.ai.ShoppingCandidate
+import com.agentickitchen.shared.ai.ReceiptExtraction
 import com.agentickitchen.shared.models.PantryIntelReport
 import com.agentickitchen.shared.models.PantryIntelSignal
 import com.agentickitchen.shared.models.ScheduleEvent
@@ -168,7 +169,7 @@ fun HomeScreen(
     onSaveInventoryItem: (PantryStockItem?, String, Double, String, String?) -> Unit,
     onDeleteInventoryItem: (PantryStockItem) -> Unit,
     onImportShoppingText: (String, ShoppingImportMode) -> Unit = { _, _ -> },
-    onImportShoppingPhoto: (Bitmap, ShoppingImportMode) -> Unit = { _, _ -> },
+    onImportShoppingPhoto: (Bitmap, ShoppingImportMode, Boolean) -> Unit = { _, _, _ -> },
     onConfirmShoppingImport: (List<ShoppingCandidate>, ShoppingImportMode) -> Boolean = { _, _ -> false },
     onClearShoppingImport: () -> Unit = {},
     onImportRecipeText: (String) -> Unit = {},
@@ -195,7 +196,7 @@ fun HomeScreen(
     var showPicker by remember { mutableStateOf(false) }
     var showCameraModal by remember { mutableStateOf(false) }
     var showInventoryEditor by remember { mutableStateOf(false) }
-    var showShoppingImport by remember { mutableStateOf(false) }
+    var showShoppingImport by rememberSaveable { mutableStateOf(false) }
     var showRecipeImport by rememberSaveable { mutableStateOf(false) }
     var showKitchenScan by remember { mutableStateOf(false) }
     var showInventoryRecipe by remember { mutableStateOf(false) }
@@ -1478,7 +1479,11 @@ fun SideTabCategoryPicker(
     }
 }
 
-private data class EditableShoppingItem(
+private enum class ShoppingInput { PHOTO, RECEIPT, TEXT }
+
+private val receiptNumber = Regex("""(?:\d+(?:[.,]\d+)?|[.,]\d+)""")
+
+internal data class EditableShoppingItem(
     val source: ShoppingCandidate,
     val included: Boolean = true,
     val name: String = source.displayName,
@@ -1487,11 +1492,19 @@ private data class EditableShoppingItem(
     }.orEmpty(),
     val unit: String = source.unit.orEmpty()
 ) {
-    fun candidateOrNull(): ShoppingCandidate? {
-        val parsedQuantity = quantity.replace(',', '.').toDoubleOrNull()
-        if (!included || name.isBlank() || parsedQuantity == null || parsedQuantity <= 0.0 || unit.isBlank()) return null
-        return source.copy(displayName = name.trim(), quantity = parsedQuantity, unit = unit.trim())
+    fun candidateOrNull(receipt: Boolean): ShoppingCandidate? {
+        if (receipt && !receiptNumber.matches(quantity.trim())) return null
+        val parsedQuantity = quantity.trim().replace(',', '.').toDoubleOrNull()
+        if (!included || name.isBlank() || parsedQuantity == null || !parsedQuantity.isFinite() || parsedQuantity <= 0.0 || unit.isBlank()) return null
+        val candidate = source.copy(displayName = name.trim(), quantity = parsedQuantity, unit = unit.trim())
+        return if (receipt) ReceiptExtraction.reviewed(candidate) else candidate
     }
+}
+
+internal fun List<EditableShoppingItem>.reviewedSelection(receipt: Boolean): List<ShoppingCandidate> {
+    val selected = mapNotNull { it.candidateOrNull(receipt) }
+    // A checked receipt row must never be silently dropped at confirmation.
+    return if (receipt && selected.size != count { it.included }) emptyList() else selected
 }
 
 @Composable
@@ -1499,18 +1512,19 @@ private fun ShoppingImportDialog(
     state: ShoppingImportState,
     onDismiss: () -> Unit,
     onParseText: (String, ShoppingImportMode) -> Unit,
-    onParsePhoto: (Bitmap, ShoppingImportMode) -> Unit,
+    onParsePhoto: (Bitmap, ShoppingImportMode, Boolean) -> Unit,
     onConfirm: (List<ShoppingCandidate>, ShoppingImportMode) -> Boolean,
     onConfigureGemini: () -> Unit
 ) {
     val colors = LocalAppColors.current
     val context = LocalContext.current
-    var textMode by remember { mutableStateOf(false) }
+    var source by rememberSaveable { mutableStateOf(ShoppingInput.PHOTO) }
+    val receipt = if (state is ShoppingImportState.Review) state.isReceipt else source == ShoppingInput.RECEIPT
     var inventoryMode by remember { mutableStateOf(ShoppingImportMode.ADD) }
     var input by remember { mutableStateOf("") }
     val editable = remember { mutableStateListOf<EditableShoppingItem>() }
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
-        bitmap?.let { onParsePhoto(it, inventoryMode) }
+        bitmap?.let { onParsePhoto(it, inventoryMode, false) }
     }
     val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
@@ -1524,7 +1538,7 @@ private fun ShoppingImportDialog(
                 MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
             }
         }.getOrNull()
-        bitmap?.let { onParsePhoto(it, inventoryMode) }
+        bitmap?.let { onParsePhoto(it, inventoryMode, false) }
     }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) cameraLauncher.launch(null)
@@ -1536,11 +1550,14 @@ private fun ShoppingImportDialog(
             permissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
-    LaunchedEffect(state) {
+    LaunchedEffect((state as? ShoppingImportState.Review)?.candidates) {
         if (state is ShoppingImportState.Review) {
             inventoryMode = state.mode
             editable.clear()
-            editable.addAll(state.candidates.map(::EditableShoppingItem))
+            editable.addAll(state.candidates.map { item ->
+                val row = EditableShoppingItem(item)
+                if (receipt && item.unit == "adet" && !L.isTr) row.copy(unit = "pcs") else row
+            })
         }
     }
 
@@ -1562,18 +1579,20 @@ private fun ShoppingImportDialog(
                     Icon(Icons.Filled.Close, contentDescription = if (L.isTr) "Kapat" else "Close", tint = colors.onSurfaceSub)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ShoppingModeButton(
-                    selected = inventoryMode == ShoppingImportMode.ADD,
-                    label = if (L.isTr) "Alışveriş ekle" else "Add shopping"
-                ) { inventoryMode = ShoppingImportMode.ADD }
-                ShoppingModeButton(
-                    selected = inventoryMode == ShoppingImportMode.RECOUNT,
-                    label = if (L.isTr) "Mutfağı say" else "Recount kitchen"
-                ) { inventoryMode = ShoppingImportMode.RECOUNT }
+            if (!receipt) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ShoppingModeButton(
+                        selected = inventoryMode == ShoppingImportMode.ADD,
+                        label = if (L.isTr) "Alışveriş ekle" else "Add shopping"
+                    ) { inventoryMode = ShoppingImportMode.ADD }
+                    ShoppingModeButton(
+                        selected = inventoryMode == ShoppingImportMode.RECOUNT,
+                        label = if (L.isTr) "Mutfağı say" else "Recount kitchen"
+                    ) { inventoryMode = ShoppingImportMode.RECOUNT }
+                }
             }
             Text(
-                if (inventoryMode == ShoppingImportMode.ADD) {
+                if (receipt || inventoryMode == ShoppingImportMode.ADD) {
                     if (L.isTr) "Onaylanan miktarlar mevcut stoğa eklenir." else "Confirmed amounts are added to existing stock."
                 } else {
                     if (L.isTr) "Yalnızca onayladığın ürünlerin miktarı değiştirilir; görünmeyenler silinmez." else "Only reviewed items are replaced; unseen stock is kept."
@@ -1585,18 +1604,33 @@ private fun ShoppingImportDialog(
             Divider(color = colors.divider)
             when (state) {
                 ShoppingImportState.Idle, is ShoppingImportState.Error -> {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 10.dp)) {
-                        ShoppingModeButton(!textMode, if (L.isTr) "Fotoğraf" else "Photo") { textMode = false }
-                        ShoppingModeButton(textMode, if (L.isTr) "Metin" else "Text") { textMode = true }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 10.dp)
+                    ) {
+                        ShoppingModeButton(source == ShoppingInput.PHOTO, if (L.isTr) "Fotoğraf" else "Photo") {
+                            source = ShoppingInput.PHOTO
+                        }
+                        ShoppingModeButton(receipt, if (L.isTr) "Fiş" else "Receipt") {
+                            source = ShoppingInput.RECEIPT
+                            inventoryMode = ShoppingImportMode.ADD
+                        }
+                        ShoppingModeButton(source == ShoppingInput.TEXT, if (L.isTr) "Metin" else "Text") {
+                            source = ShoppingInput.TEXT
+                        }
                     }
                     if (state is ShoppingImportState.Error) {
                         Text(state.message, color = Color(0xFF9B3F32), style = MaterialTheme.typography.body2)
                         Spacer(Modifier.height(8.dp))
-                        TextButton(onClick = onConfigureGemini) {
-                            Text(if (L.isTr) "Gemini’yi ayarla" else "Set up Gemini", color = colors.primary)
+                        if (!receipt) {
+                            TextButton(onClick = onConfigureGemini) {
+                                Text(if (L.isTr) "Gemini’yi ayarla" else "Set up Gemini", color = colors.primary)
+                            }
                         }
                     }
-                    if (textMode) {
+                    if (receipt) {
+                        ReceiptPhotoPicker { onParsePhoto(it, ShoppingImportMode.ADD, true) }
+                    } else if (source == ShoppingInput.TEXT) {
                         OutlinedTextField(
                             value = input,
                             onValueChange = { input = it },
@@ -1645,7 +1679,10 @@ private fun ShoppingImportDialog(
                 }
                 is ShoppingImportState.Review -> {
                     Text(
-                        if (L.isTr) "Yazmadan önce adları, miktarları ve birimleri doğrula." else "Confirm names, amounts, and units before saving.",
+                        if (receipt) {
+                            if (L.isTr) "Fişi kontrol et. Eksik miktarları tamamla veya satırı kapat."
+                            else "Check your receipt. Fill in missing amounts or switch off the row."
+                        } else if (L.isTr) "Yazmadan önce adları, miktarları ve birimleri doğrula." else "Confirm names, amounts, and units before saving.",
                         color = colors.onSurfaceSub,
                         style = MaterialTheme.typography.body2,
                         modifier = Modifier.padding(vertical = 12.dp)
@@ -1667,10 +1704,10 @@ private fun ShoppingImportDialog(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         editable.forEachIndexed { index, item ->
-                            ShoppingReviewRow(item) { editable[index] = it }
+                            ShoppingReviewRow(item, receipt) { editable[index] = it }
                         }
                     }
-                    val selected = editable.mapNotNull(EditableShoppingItem::candidateOrNull)
+                    val selected = editable.reviewedSelection(receipt)
                     Button(
                         onClick = {
                             if (onConfirm(selected, inventoryMode)) onDismiss()
@@ -1702,7 +1739,7 @@ private fun ShoppingModeButton(selected: Boolean, label: String, onClick: () -> 
 }
 
 @Composable
-private fun ShoppingReviewRow(item: EditableShoppingItem, onChange: (EditableShoppingItem) -> Unit) {
+private fun ShoppingReviewRow(item: EditableShoppingItem, receipt: Boolean, onChange: (EditableShoppingItem) -> Unit) {
     val colors = LocalAppColors.current
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1734,6 +1771,14 @@ private fun ShoppingReviewRow(item: EditableShoppingItem, onChange: (EditableSho
                 modifier = Modifier.weight(1f),
                 label = { Text(if (L.isTr) "Birim" else "Unit") },
                 singleLine = true
+            )
+        }
+        if (receipt && item.included && item.candidateOrNull(true) == null) {
+            Text(
+                if (L.isTr) "Ürün adını, miktarı ve birimi kontrol et (g, kg, ml, L, adet)."
+                else "Check item, amount and unit (g, kg, ml, L, pcs).",
+                color = colors.primary,
+                style = MaterialTheme.typography.caption
             )
         }
         item.source.packageLabel?.let {

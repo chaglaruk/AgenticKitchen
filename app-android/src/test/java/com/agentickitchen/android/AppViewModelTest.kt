@@ -31,6 +31,9 @@ import com.agentickitchen.shared.ai.CookingPhotoRequest
 import com.agentickitchen.shared.ai.CookingPhotoResponse
 import com.agentickitchen.shared.ai.CookingPlanRequest
 import com.agentickitchen.shared.ai.RecipeOptionsRequest
+import com.agentickitchen.shared.ai.KitchenImage
+import com.agentickitchen.shared.ai.ReceiptExtraction
+import com.agentickitchen.shared.inventory.ShoppingImportMode
 import com.agentickitchen.shared.ai.ShoppingImportResponse
 import com.agentickitchen.shared.ai.ShoppingPhotoRequest
 import com.agentickitchen.shared.ai.ShoppingTextRequest
@@ -61,6 +64,75 @@ class AppViewModelTest {
     @org.junit.After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    private fun receiptViewModel(
+        inventory: PantryInventoryRepository,
+        scan: suspend () -> ShoppingImportResponse
+    ): AppViewModel {
+        val provider = object : KitchenAiProvider by RecordingImportedPlanProvider() {
+            override suspend fun scanShoppingPhoto(request: ShoppingPhotoRequest): AiResult<ShoppingImportResponse> {
+                assertTrue(request.isReceipt)
+                return AiResult.Success(scan(), AiProviderId.FIREBASE, "fixture")
+            }
+        }
+        return newViewModel(FakePreferences(), FakeHistoryRepository(), inventory = inventory,
+            providerFactory = SingleProviderFactory(provider))
+    }
+
+    private fun AppViewModel.readReceipt() = startShoppingPhoto(ShoppingImportMode.RECOUNT, isReceipt = true) {
+        KitchenImage(byteArrayOf(1), "image/jpeg")
+    }
+
+    @Test
+    fun receiptRequiresReviewBlocksPartialWritesAndAddsOnlyOnce() {
+        val inventory = FakeInventoryRepository()
+        val vm = receiptViewModel(inventory) {
+            ReceiptExtraction.decode("""{"lines":[
+                {"name":"Milk","isFood":true,"amountText":"2 x 1L","uncertain":false,"confidence":0.95},
+                {"name":"Rice","isFood":true,"amountText":null,"uncertain":true,"confidence":0.95}
+            ]}""")
+        }
+        vm.saveInventoryItem(null, "Süt", 500.0, "ml", null)
+        vm.readReceipt()
+        val review = vm.shoppingImportState.value as ShoppingImportState.Review
+        assertEquals("receipt", review.source)
+        assertEquals(ShoppingImportMode.ADD, review.mode)
+        assertEquals(500.0, inventory.getAll().single().quantity, 0.0)
+        assertFalse(vm.confirmShoppingImport(review.candidates, review.mode))
+        val corrected = listOf(review.candidates.first(), review.candidates.last().copy(quantity = 250.0, unit = "g"))
+        assertFalse(vm.confirmShoppingImport(corrected, ShoppingImportMode.RECOUNT))
+        val conflict = listOf(corrected.first().copy(unit = "g"), corrected.last())
+        assertFalse(vm.confirmShoppingImport(conflict, review.mode))
+        assertEquals(500.0, inventory.getAll().single().quantity, 0.0)
+        assertTrue(vm.confirmShoppingImport(corrected, review.mode))
+        assertFalse(vm.confirmShoppingImport(corrected, review.mode))
+        assertEquals(listOf(2500.0, 250.0), inventory.getAll().map { it.quantity })
+    }
+
+    @Test
+    fun dismissDuringReceiptRequestCannotReopenOrWrite() {
+        val inventory = FakeInventoryRepository()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val vm = receiptViewModel(inventory) {
+            gate.await()
+            ShoppingImportResponse(emptyList())
+        }
+        vm.readReceipt()
+        assertEquals(ShoppingImportState.Loading, vm.shoppingImportState.value)
+        vm.clearShoppingImport()
+        gate.complete(Unit)
+        assertEquals(ShoppingImportState.Idle, vm.shoppingImportState.value)
+        assertTrue(inventory.getAll().isEmpty())
+    }
+
+    @Test
+    fun noReadableFoodShowsRetryWithoutAnEmptyReview() {
+        val inventory = FakeInventoryRepository()
+        val vm = receiptViewModel(inventory) { ShoppingImportResponse(emptyList()) }
+        vm.readReceipt()
+        assertTrue(vm.shoppingImportState.value is ShoppingImportState.Error)
+        assertTrue(inventory.getAll().isEmpty())
     }
 
     @Test

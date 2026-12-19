@@ -40,6 +40,15 @@ import org.junit.Test
 
 class ResilientGeminiProviderTest {
     @Test
+    fun malformedReceiptNeverFallsBackToShoppingPhoto() = runBlocking {
+        val fallback = RecordingFallback(successfulShopping())
+        val provider = ResilientGeminiProvider(StubProvider(failure(AiFailureType.InvalidResponse)), fallback)
+        val result = provider.scanShoppingPhoto(photoRequest().copy(isReceipt = true))
+        assertTrue(result is AiResult.Failure)
+        assertEquals(0, fallback.calls)
+    }
+
+    @Test
     fun invalidImageResponseUsesGenerateContentFallback() = runBlocking {
         val primary = StubProvider(failure(AiFailureType.InvalidResponse))
         val fallback = RecordingFallback(successfulShopping())

@@ -250,14 +250,16 @@ Later enhancements can include notification controls and hands-free interaction,
 
 ## Phase 13 — receipt to pantry
 
+The dedicated receipt flow is integrated under Shopping → Receipt. Physical acceptance with the managed provider is pending. Use the [synthetic receipt](qa/receipt-sample.png) for repeatable input.
+
 - Scan a grocery receipt as a structured extraction task.
 - Review every candidate before insertion/merge.
 - Merge quantities into known inventory only after confirmation.
 - Preserve uncertainty instead of inventing quantities/products.
 
-## Phase 14 — meal planner
+## Phase 14 — meal planner (deferred)
 
-Keep the first planner deliberately small.
+Deferred by the owner. Keep any future first version small.
 
 - weekly Mon–Sun view;
 - assign recipes to days/meals;
@@ -329,10 +331,11 @@ For commercial release, introduce only the minimal Google Play purchase/entitlem
 Current feature sequence (My Recipes v13 gate reported complete; original artifact audit outstanding):
 
 1. **My Recipes**: v13 gate reported complete; recover missing evidence without repeating completed work.
-2. **Receipt-specific import completion.**
-3. **Meal Planner.**
-4. **UI / themes / motion work.**
-5. **Final regression.**
+2. **Receipt import**. Verify the integrated flow with the real managed provider on Pixel 4a.
+3. **UI / themes / motion work.**
+4. **Final regression.**
+
+Meal planning is deferred. Use only Pixel 4a for physical tests.
 
 Parallel pre-release workstream: **Production AI Access**
 

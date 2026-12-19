@@ -23,6 +23,7 @@ internal enum class FirebaseResponseKind(
     RECIPE_OPTIONS(FirebaseAiTask.REASONING, FirebaseResponseSchemas.recipeOptions, FirebaseSchemaMode.STRICT_SCHEMA),
     COOKING_PLAN(FirebaseAiTask.REASONING, null, FirebaseSchemaMode.JSON_ONLY),
     SUBSTITUTION_PLAN(FirebaseAiTask.REASONING, FirebaseResponseSchemas.substitutionPlan, FirebaseSchemaMode.STRICT_SCHEMA),
+    RECEIPT(FirebaseAiTask.VISION, FirebaseResponseSchemas.receipt, FirebaseSchemaMode.STRICT_SCHEMA),
     SHOPPING_IMPORT(FirebaseAiTask.EXTRACTION, FirebaseResponseSchemas.shoppingImport, FirebaseSchemaMode.STRICT_SCHEMA),
     RECIPE_IMPORT_TEXT(FirebaseAiTask.EXTRACTION, FirebaseResponseSchemas.recipeImport, FirebaseSchemaMode.STRICT_SCHEMA),
     RECIPE_IMPORT_PHOTO(
@@ -103,6 +104,22 @@ private object FirebaseResponseSchemas {
             "reason" to Schema.string(),
             "confidence" to Schema.double(),
             "mutatedPlan" to cookingPlan
+        )
+    )
+
+    val receipt = Schema.obj(
+        properties = mapOf(
+            "lines" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "name" to Schema.string(),
+                        "isFood" to Schema.boolean(),
+                        "amountText" to Schema.string(nullable = true),
+                        "uncertain" to Schema.boolean(),
+                        "confidence" to Schema.double()
+                    )
+                )
+            )
         )
     )
 

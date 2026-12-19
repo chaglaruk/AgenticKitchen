@@ -80,6 +80,8 @@ class ResilientGeminiProvider internal constructor(
 
     override suspend fun scanShoppingPhoto(request: ShoppingPhotoRequest): AiResult<ShoppingImportResponse> {
         val result = primary.scanShoppingPhoto(request)
+        // The generic shopping fallback cannot preserve the receipt schema or quantity rules.
+        if (request.isReceipt) return result
         return if (result is AiResult.Failure && result.type == AiFailureType.InvalidResponse) {
             visionFallback.scan(request)
         } else {

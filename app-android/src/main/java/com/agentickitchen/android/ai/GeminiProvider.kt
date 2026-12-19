@@ -17,6 +17,7 @@ import com.agentickitchen.shared.ai.RecipeImportSource
 import com.agentickitchen.shared.ai.RecipePhotoImportRequest
 import com.agentickitchen.shared.ai.RecipeTextImportRequest
 import com.agentickitchen.shared.ai.ShoppingImportResponse
+import com.agentickitchen.shared.ai.ReceiptExtraction
 import com.agentickitchen.shared.ai.ShoppingPhotoRequest
 import com.agentickitchen.shared.ai.ShoppingTextRequest
 import com.agentickitchen.shared.ai.SubstitutionPlanRequest
@@ -174,14 +175,25 @@ class GeminiProvider internal constructor(
         )
 
     override suspend fun scanShoppingPhoto(request: ShoppingPhotoRequest): AiResult<ShoppingImportResponse> =
-        structured(
-            feature = "shopping_photo",
-            prompt = shoppingPhotoPrompt(request.language),
-            schema = shoppingSchema,
-            image = request.image,
-            decode = json::decodeFromString,
-            validate = ::validShoppingResponse
-        )
+        if (request.isReceipt) {
+            structured(
+                feature = "receipt",
+                schema = receiptSchema,
+                prompt = ReceiptExtraction.prompt(request.language),
+                image = request.image,
+                decode = ReceiptExtraction::decode,
+                validate = { it.items.isEmpty() || validShoppingResponse(it) }
+            )
+        } else {
+            structured(
+                feature = "shopping_photo",
+                prompt = shoppingPhotoPrompt(request.language),
+                schema = shoppingSchema,
+                image = request.image,
+                decode = json::decodeFromString,
+                validate = ::validShoppingResponse
+            )
+        }
 
     override suspend fun parseRecipeText(request: RecipeTextImportRequest): AiResult<RecipeImportResponse> =
         RecipeImportNormalizer.normalizeResult(
@@ -474,6 +486,9 @@ For photo requests, describe only visible evidence and state uncertainty."""
         )
         private val substitutionPlanSchema = schema(
             """{"type":"object","properties":{"originalIngredientName":{"type":"string"},"replacementIngredient":{"type":"object","properties":{"name":{"type":"string"},"quantity":{"type":"number"},"unit":{"type":"string"},"canonicalIngredientId":{"type":["string","null"]}},"required":["name","quantity","unit"]},"reason":{"type":"string"},"confidence":{"type":"number"},"mutatedPlan":{"type":"object","properties":{"recipeName":{"type":"string"},"servings":{"type":"integer"},"ingredients":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"quantity":{"type":"number"},"unit":{"type":"string"},"canonicalIngredientId":{"type":["string","null"]}},"required":["name","quantity","unit"]}},"steps":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"type":{"type":"string"},"instruction":{"type":"string"},"resource":{"type":"string"},"durationSeconds":{"type":"integer"},"targetTemperatureC":{"type":["integer","null"]},"powerLevel":{"type":["integer","null"]},"dependsOn":{"type":"array","items":{"type":"string"}},"visionCheckpointRecommended":{"type":"boolean"}},"required":["id","type","instruction","resource","durationSeconds","dependsOn","visionCheckpointRecommended"]}},"safetyNotes":{"type":"array","items":{"type":"string"}}},"required":["recipeName","servings","ingredients","steps","safetyNotes"]}},"required":["originalIngredientName","replacementIngredient","reason","confidence","mutatedPlan"]}"""
+        )
+        private val receiptSchema = schema(
+            """{"type":"object","properties":{"lines":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"isFood":{"type":"boolean"},"amountText":{"type":["string","null"]},"uncertain":{"type":"boolean"},"confidence":{"type":"number"}},"required":["name","isFood","amountText","uncertain","confidence"]}}},"required":["lines"]}"""
         )
         private val shoppingSchema = schema(
             """{"type":"object","properties":{"items":{"type":"array","items":{"type":"object","properties":{"canonicalIngredientId":{"type":["string","null"]},"displayName":{"type":"string"},"quantity":{"type":["number","null"]},"unit":{"type":["string","null"]},"unitDimension":{"type":"string"},"packageLabel":{"type":["string","null"]},"confidence":{"type":"number"},"estimated":{"type":"boolean"},"uncertaintyReason":{"type":["string","null"]}},"required":["displayName","quantity","unit","unitDimension","confidence","estimated"]}}},"required":["items"]}"""

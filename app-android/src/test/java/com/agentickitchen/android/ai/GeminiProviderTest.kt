@@ -40,6 +40,23 @@ import org.junit.Test
 
 class GeminiProviderTest {
     @Test
+    fun receiptUsesDedicatedSchemaAndNormalizesMultipacks() = runBlocking {
+        var body = ""
+        val provider = provider { request ->
+            body = request.body.toByteArray().decodeToString()
+            respondJson(modelResponse(
+                """{"lines":[{"name":"Süt","isFood":true,"amountText":"2x1L","uncertain":false,"confidence":0.9}]}"""
+            ))
+        }
+        val result = provider.scanShoppingPhoto(
+            ShoppingPhotoRequest(KitchenImage(byteArrayOf(1), "image/jpeg"), "Türkçe", isReceipt = true)
+        )
+        assertTrue(body.contains("amountText"))
+        assertTrue(body.contains("grocery receipt"))
+        assertEquals(2000.0, requireNotNull(result.getOrNull()).items.single().quantity)
+    }
+
+    @Test
     fun recipeRequestUsesInteractionsHeaderModelStoreAndStructuredSchema() = runBlocking {
         var url = ""
         var keyHeader: String? = null

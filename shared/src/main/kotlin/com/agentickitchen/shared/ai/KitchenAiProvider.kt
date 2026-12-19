@@ -77,7 +77,8 @@ data class KitchenImage(
 
 data class ShoppingPhotoRequest(
     val image: KitchenImage,
-    val language: String
+    val language: String,
+    val isReceipt: Boolean = false
 )
 
 data class CookingPhotoRequest(

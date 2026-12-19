@@ -27,6 +27,26 @@ import org.junit.Test
 
 class FirebaseAiProviderTest {
     @Test
+    fun receiptUsesStrictVisionAndDoesNotInterpretPricesAsQuantities() = runBlocking {
+        val image = KitchenImage(byteArrayOf(1), "image/jpeg")
+        val provider = FirebaseAiProvider(FirebaseModelGateway { kind, prompt, sent ->
+            assertEquals(FirebaseResponseKind.RECEIPT, kind)
+            assertEquals(FirebaseAiTask.VISION, kind.task)
+            assertEquals(FirebaseSchemaMode.STRICT_SCHEMA, kind.schemaMode)
+            assertTrue(prompt.contains("grocery receipt"))
+            assertEquals(image, sent)
+            FirebaseGatewayResponse(
+                """{"lines":[{"name":"Milk","isFood":true,"amountText":"£1.99","uncertain":false,"confidence":0.9}]}""",
+                "test"
+            )
+        })
+        val result = provider.scanShoppingPhoto(ShoppingPhotoRequest(image, "English", isReceipt = true))
+        val candidate = requireNotNull(result.getOrNull()).items.single()
+        assertEquals("Milk", candidate.displayName)
+        assertEquals(null, candidate.quantity)
+    }
+
+    @Test
     fun `recipe options use reasoning schema and preserve managed model attribution`() = runBlocking {
         var responseKind: FirebaseResponseKind? = null
         val provider = FirebaseAiProvider(FirebaseModelGateway { kind, _, _ ->

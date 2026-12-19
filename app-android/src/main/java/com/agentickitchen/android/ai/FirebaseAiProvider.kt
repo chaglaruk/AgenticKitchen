@@ -34,6 +34,7 @@ import com.agentickitchen.shared.ai.RecipeImportSource
 import com.agentickitchen.shared.ai.RecipePhotoImportRequest
 import com.agentickitchen.shared.ai.RecipeTextImportRequest
 import com.agentickitchen.shared.ai.ShoppingImportResponse
+import com.agentickitchen.shared.ai.ReceiptExtraction
 import com.agentickitchen.shared.ai.ShoppingPhotoRequest
 import com.agentickitchen.shared.ai.ShoppingTextRequest
 import com.agentickitchen.shared.ai.SubstitutionPlanRequest
@@ -202,17 +203,27 @@ Return only valid JSON for the app's shopping import schema.""",
         )
 
     override suspend fun scanShoppingPhoto(request: ShoppingPhotoRequest): AiResult<ShoppingImportResponse> =
-        structured(
-            kind = FirebaseResponseKind.SHOPPING_IMPORT,
-            prompt = """Inspect this shopping or kitchen photo.
+        if (request.isReceipt) {
+            structured(
+                kind = FirebaseResponseKind.RECEIPT,
+                prompt = ReceiptExtraction.prompt(request.language),
+                image = request.image,
+                decode = ReceiptExtraction::decode,
+                validate = { validShoppingResponse(it, allowEmpty = true) }
+            )
+        } else {
+            structured(
+                kind = FirebaseResponseKind.SHOPPING_IMPORT,
+                prompt = """Inspect this shopping or kitchen photo.
 Language: ${request.language}
 Return only food items visibly supported by the image.
 Never invent hidden items or quantities. Mark uncertainty conservatively.
 Return only valid JSON for the app's shopping import schema.""",
-            image = request.image,
-            decode = json::decodeFromString,
-            validate = { validShoppingResponse(it, allowEmpty = true) }
-        )
+                image = request.image,
+                decode = json::decodeFromString,
+                validate = { validShoppingResponse(it, allowEmpty = true) }
+            )
+        }
 
     override suspend fun parseRecipeText(request: RecipeTextImportRequest): AiResult<RecipeImportResponse> =
         RecipeImportNormalizer.normalizeResult(

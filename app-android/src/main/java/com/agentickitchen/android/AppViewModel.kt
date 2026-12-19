@@ -67,6 +67,7 @@ import com.agentickitchen.shared.ai.CookingChatTurn
 import com.agentickitchen.shared.ai.CookingPhotoRequest
 import com.agentickitchen.shared.ai.KitchenAiProvider
 import com.agentickitchen.shared.ai.KitchenImage
+import com.agentickitchen.shared.ai.ReceiptExtraction
 import com.agentickitchen.shared.ai.RecipeOptionsRequest
 import com.agentickitchen.shared.ai.ShoppingPhotoRequest
 import com.agentickitchen.shared.ai.ShoppingTextRequest
@@ -98,6 +99,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import java.nio.charset.StandardCharsets
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -243,7 +247,9 @@ sealed interface ShoppingImportState {
         val mode: ShoppingImportMode,
         val source: String,
         val conflicts: List<String> = emptyList()
-    ) : ShoppingImportState
+    ) : ShoppingImportState {
+        val isReceipt: Boolean get() = source == "receipt"
+    }
     data class Error(val message: String) : ShoppingImportState
 }
 
@@ -515,6 +521,7 @@ class AppViewModel(
         _inventory.value.associate { it.id to inventoryRepository.adjustments(it.id) }
     )
     val inventoryAdjustments = _inventoryAdjustments.asStateFlow()
+    private var shoppingImportJob: Job? = null
     private val _shoppingImportState = MutableStateFlow<ShoppingImportState>(ShoppingImportState.Idle)
     val shoppingImportState: StateFlow<ShoppingImportState> = _shoppingImportState.asStateFlow()
     private val _recipeImportState = MutableStateFlow<RecipeImportState>(RecipeImportState.Idle)
@@ -912,60 +919,77 @@ class AppViewModel(
             }
 
     fun importShoppingText(text: String, mode: ShoppingImportMode) {
-        if (text.isBlank()) return
+        if (text.isBlank() || _shoppingImportState.value == ShoppingImportState.Loading) return
         parseShoppingTextLocally(text, L.isTr)?.let { candidates ->
             _shoppingImportState.value = ShoppingImportState.Review(candidates, mode, "local_text")
             return
         }
-        viewModelScope.launch {
+        shoppingImportJob = viewModelScope.launch {
             _shoppingImportState.value = ShoppingImportState.Loading
             try {
                 val response = executeAiWithProvider {
                     it.parseShoppingText(ShoppingTextRequest(text.trim(), language.value)).requireValue()
                 }
+                ensureActive()
                 _shoppingImportState.value = ShoppingImportState.Review(response.items, mode, "text")
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                ensureActive()
                 _shoppingImportState.value = ShoppingImportState.Error(readerSafeCurrentProviderError(error))
             }
         }
     }
 
-    fun importShoppingPhoto(image: Bitmap, mode: ShoppingImportMode) {
-        viewModelScope.launch {
-            _shoppingImportState.value = ShoppingImportState.Loading
+    fun importShoppingPhoto(image: Bitmap, mode: ShoppingImportMode, isReceipt: Boolean) {
+        startShoppingPhoto(mode, isReceipt) {
+            withContext(Dispatchers.Default) { encodeKitchenImage(image) }
+        }
+    }
+
+    internal fun startShoppingPhoto(mode: ShoppingImportMode, isReceipt: Boolean, encode: suspend () -> KitchenImage) {
+        if (_shoppingImportState.value == ShoppingImportState.Loading) return
+        _shoppingImportState.value = ShoppingImportState.Loading
+        shoppingImportJob = viewModelScope.launch {
             try {
                 val response = executeAiWithProvider {
-                    it.scanShoppingPhoto(
-                        ShoppingPhotoRequest(encodeKitchenImage(image), language.value)
-                    ).requireValue()
+                    it.scanShoppingPhoto(ShoppingPhotoRequest(encode(), language.value, isReceipt)).requireValue()
                 }
-                _shoppingImportState.value = ShoppingImportState.Review(response.items, mode, "photo")
+                ensureActive()
+                _shoppingImportState.value = when {
+                    isReceipt && response.items.isEmpty() -> ShoppingImportState.Error(
+                        if (L.isTr) "Fişte gıda ürünü okunamadı. Daha net bir fotoğraf dene."
+                        else "No groceries could be read. Try a clearer receipt photo."
+                    )
+                    isReceipt -> ShoppingImportState.Review(response.items, ShoppingImportMode.ADD, "receipt")
+                    else -> ShoppingImportState.Review(response.items, mode, "photo")
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                ensureActive()
                 _shoppingImportState.value = ShoppingImportState.Error(readerSafeCurrentProviderError(error))
             }
         }
     }
 
     fun confirmShoppingImport(candidates: List<ShoppingCandidate>, mode: ShoppingImportMode): Boolean {
+        val review = _shoppingImportState.value as? ShoppingImportState.Review ?: return false
+        if (candidates.isEmpty()) return false
+        val checked = if (review.isReceipt) {
+            if (mode != ShoppingImportMode.ADD) return false
+            candidates.map { ReceiptExtraction.reviewed(it) ?: return false }
+        } else candidates
         val timestamp = ZonedDateTime.now().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
         val plan = InventoryWorkflow.planImport(
-            existing = _inventory.value,
-            candidates = candidates,
+            existing = inventoryRepository.getAll(),
+            candidates = checked,
             mode = mode,
             timestamp = timestamp,
             idFactory = { UUID.randomUUID().toString() }
         )
         if (plan.conflicts.isNotEmpty()) {
-            _shoppingImportState.value = ShoppingImportState.Review(
-                candidates = candidates,
-                mode = mode,
-                source = "review",
-                conflicts = plan.conflicts
-            )
+            _shoppingImportState.value = review.copy(conflicts = plan.conflicts)
             return false
         }
         inventoryRepository.applyMutations(plan.mutations)
@@ -976,6 +1000,8 @@ class AppViewModel(
     }
 
     fun clearShoppingImport() {
+        shoppingImportJob?.cancel()
+        shoppingImportJob = null
         _shoppingImportState.value = ShoppingImportState.Idle
     }
 

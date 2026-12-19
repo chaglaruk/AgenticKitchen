@@ -37,6 +37,7 @@ object AppLogger {
         "recipe_options" to "RECIPE_OPTIONS",
         "cooking_plan" to "COOKING_PLAN",
         "shopping_text" to "SHOPPING_TEXT",
+        "receipt" to "RECEIPT",
         "shopping_photo" to "SHOPPING_PHOTO",
         "shopping_photo_generate_content" to "SHOPPING_PHOTO_FALLBACK",
         "cooking_photo" to "COOKING_PHOTO",
