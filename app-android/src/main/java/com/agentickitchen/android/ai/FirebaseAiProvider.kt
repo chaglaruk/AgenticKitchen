@@ -368,9 +368,9 @@ Return only valid JSON for the app's shopping import schema.""",
                 FirebaseAppCheckFailures.classify(error, before) ?: "firebase_app_check_or_permission"
             )
         } catch (_: APINotConfiguredException) {
-            failure(AiFailureType.ProviderUnavailable, false, "firebase_ai_not_configured")
+            failure(AiFailureType.ProviderUnavailable, false, FirebaseSetupFailure.NOT_CONFIGURED)
         } catch (_: ServiceDisabledException) {
-            failure(AiFailureType.ProviderUnavailable, false, "firebase_ai_disabled")
+            failure(AiFailureType.ProviderUnavailable, false, FirebaseSetupFailure.DISABLED)
         } catch (_: PromptBlockedException) {
             failure(AiFailureType.SafetyBlocked, false)
         } catch (_: ContentBlockedException) {

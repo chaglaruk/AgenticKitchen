@@ -23,6 +23,7 @@ import com.agentickitchen.shared.ai.dto.PlannedIngredientDto
 import com.agentickitchen.shared.validator.ErrorType
 import com.agentickitchen.shared.validator.ValidationError
 import com.agentickitchen.shared.ai.KitchenAiProvider
+import com.agentickitchen.shared.ai.AiFailureType
 import com.agentickitchen.shared.ai.AiProviderId
 import com.agentickitchen.shared.ai.AiResult
 import com.agentickitchen.shared.ai.CookingChatRequest
@@ -82,6 +83,50 @@ class AppViewModelTest {
 
     private fun AppViewModel.readReceipt() = startShoppingPhoto(ShoppingImportMode.RECOUNT, isReceipt = true) {
         KitchenImage(byteArrayOf(1), "image/jpeg")
+    }
+
+    @Test
+    fun receiptSetupFailureDoesNotPromptForAKeyRetryOrWriteStock() {
+        val inventory = FakeInventoryRepository()
+        val preferences = FakePreferences().apply {
+            hardware = HardwareSettings(aiProvider = CookingProviderSelection.Firebase)
+        }
+        var calls = 0
+        val failure = AiResult.Failure(AiFailureType.ProviderUnavailable, false, "private", "firebase_ai_not_configured")
+        val provider = object : KitchenAiProvider by RecordingImportedPlanProvider() {
+            override suspend fun scanShoppingPhoto(request: ShoppingPhotoRequest): AiResult<ShoppingImportResponse> {
+                calls++
+                return failure
+            }
+        }
+        val vm = newViewModel(preferences, FakeHistoryRepository(), inventory = inventory,
+            providerFactory = SingleProviderFactory(provider))
+        vm.readReceipt()
+        val state = vm.shoppingImportState.value as ShoppingImportState.Error
+        assertTrue(state.managedSetupRequired)
+        assertTrue(state.message.contains("Gemini Developer API"))
+        assertTrue(state.message.contains("manually") || state.message.contains("elle"))
+        assertFalse(Regex("private|retry|later|tekrar|sonra|anahtar|key", RegexOption.IGNORE_CASE).containsMatchIn(state.message))
+        assertEquals(1, calls)
+        assertTrue(inventory.getAll().isEmpty())
+        assertEquals(AiConnectionStatus.NOT_CONFIGURED, aiConnectionStatusFor(failure))
+        assertEquals(AiConnectionStatus.NOT_CONFIGURED, aiConnectionStatusFor(failure.copy(technicalMessage = "firebase_ai_disabled")))
+        assertEquals(AiConnectionStatus.NETWORK_FAILURE, aiConnectionStatusFor(failure.copy(technicalMessage = null, retryable = true)))
+    }
+
+    @Test
+    fun managedSetupCopySeparatesDebugGuidanceFromCustomerMessages() {
+        for (tr in listOf(true, false)) {
+            val setup = managedSetupMessage(tr, debug = true, disabled = false)
+            assertTrue(setup.contains("Firebase AI Logic"))
+            assertTrue(setup.contains(if (tr) "kurulum" else "setup"))
+            assertTrue(managedSetupMessage(tr, debug = true, disabled = true).contains(if (tr) "devre dışı" else "disabled"))
+            for (disabled in listOf(true, false)) {
+                val customer = managedSetupMessage(tr, debug = false, disabled = disabled)
+                assertTrue(customer.contains(if (tr) "hizmeti" else "service"))
+                assertFalse(Regex("Firebase|API|Gemini|later|tekrar|sonra|anahtar|key", RegexOption.IGNORE_CASE).containsMatchIn(customer))
+            }
+        }
     }
 
     @Test

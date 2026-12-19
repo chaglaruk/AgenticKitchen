@@ -25,6 +25,13 @@ Do not add Firebase Auth, Firestore, Analytics, cloud sync, Storage, or unrelate
 
 CI provisions Firebase Android configuration securely through a base64-encoded GitHub Actions secret (`FIREBASE_GOOGLE_SERVICES_JSON_B64`), decoding it to `app-android/google-services.json` before Gradle tasks execute. The JSON file remains untracked and gitignored. When managed configuration or runtime is unavailable, the `FIREBASE` provider fails explicitly with `AiFailureType.ProviderUnavailable`. There is no automatic fallback to `FREE`; users select `FREE` explicitly in Settings for offline mode.
 
+## Configure the Gemini Developer API provider
+
+In the Firebase console, match the project and Android app to the installed build's local configuration. Open **AI Services → AI Logic**. If setup is incomplete, use **Get started**, select **Gemini Developer API** and complete the [guided workflow](https://firebase.google.com/docs/ai-logic/get-started) with the project owner's approval. A Cloud API listed as enabled does not establish that Firebase has finished provisioning its provider. Keep App Check enforced and preserve the existing debug installation. Never put a Gemini API key in the app for this path.
+
+- `API_NOT_CONFIGURED` maps to the SDK's `APINotConfiguredException`. Check the provider setup above. If just completed, allow a few minutes for propagation. If the project matches and setup was already complete, investigate the [Firebase configuration error](https://firebase.google.com/docs/ai-logic/error-codes#error-genai-config-not-found) before spending another image request.
+- `SERVICE_DISABLED` indicates a disabled service. Check the required APIs separately. Both errors are non-retryable in the client.
+
 ## Managed model routing
 
 Firebase AI requests are classified by task rather than sending every operation to one model.

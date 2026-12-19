@@ -13,6 +13,8 @@ import com.agentickitchen.shared.ai.SubstitutionPlanRequest
 import com.agentickitchen.shared.ai.dto.CookingPlanResponse
 import com.agentickitchen.shared.ai.dto.CookingStepDto
 import com.agentickitchen.shared.ai.dto.PlannedIngredientDto
+import com.google.firebase.ai.type.APINotConfiguredException
+import com.google.firebase.ai.type.ServiceDisabledException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -26,6 +28,24 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class FirebaseAiProviderTest {
+    @Test
+    fun firebaseSetupErrorsStayNonRetryableAndKeepDistinctCategories() = runBlocking {
+        for ((type, category) in listOf(
+            APINotConfiguredException::class.java to "API_NOT_CONFIGURED",
+            ServiceDisabledException::class.java to "SERVICE_DISABLED"
+        )) {
+            // SDK exception constructors are internal to Firebase's Kotlin module.
+            val exception = type.getDeclaredConstructor(String::class.java, Throwable::class.java)
+                .newInstance("sensitive server detail", null)
+            val provider = FirebaseAiProvider(FirebaseModelGateway { _, _, _ -> throw exception })
+            val image = KitchenImage(byteArrayOf(1), "image/jpeg")
+            val result = provider.scanShoppingPhoto(ShoppingPhotoRequest(image, "English", true)) as AiResult.Failure
+            assertEquals(false, result.retryable)
+            assertTrue(FirebaseSetupFailure.matches(result))
+            assertEquals(category, FirebaseAiDiagnostics.categoryFor(result.type, result.technicalMessage))
+        }
+    }
+
     @Test
     fun receiptUsesStrictVisionAndDoesNotInterpretPricesAsQuantities() = runBlocking {
         val image = KitchenImage(byteArrayOf(1), "image/jpeg")

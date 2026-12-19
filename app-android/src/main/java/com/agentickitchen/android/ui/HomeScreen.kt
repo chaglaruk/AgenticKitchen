@@ -105,7 +105,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.text.TextStyle
@@ -1620,9 +1622,8 @@ private fun ShoppingImportDialog(
                         }
                     }
                     if (state is ShoppingImportState.Error) {
-                        Text(state.message, color = Color(0xFF9B3F32), style = MaterialTheme.typography.body2)
-                        Spacer(Modifier.height(8.dp))
-                        if (!receipt) {
+                        ShoppingWarning(state.message)
+                        if (!receipt && !state.managedSetupRequired) {
                             TextButton(onClick = onConfigureGemini) {
                                 Text(if (L.isTr) "Gemini’yi ayarla" else "Set up Gemini", color = colors.primary)
                             }
@@ -1688,15 +1689,12 @@ private fun ShoppingImportDialog(
                         modifier = Modifier.padding(vertical = 12.dp)
                     )
                     if (state.conflicts.isNotEmpty()) {
-                        Text(
+                        ShoppingWarning(
                             if (L.isTr) {
                                 "Birimleri uyuşmayan ürünleri düzenle: ${state.conflicts.joinToString()}"
                             } else {
                                 "Edit items with incompatible units: ${state.conflicts.joinToString()}"
-                            },
-                            color = Color(0xFF9B3F32),
-                            style = MaterialTheme.typography.body2,
-                            modifier = Modifier.padding(bottom = 8.dp)
+                            }
                         )
                     }
                     Column(
@@ -1722,6 +1720,18 @@ private fun ShoppingImportDialog(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ShoppingWarning(message: String) {
+    val colors = LocalAppColors.current
+    Row(
+        modifier = Modifier.padding(bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(Icons.Filled.Warning, contentDescription = null, tint = colors.danger, modifier = Modifier.size(20.dp))
+        Text(message, color = colors.onSurface, style = MaterialTheme.typography.body2)
     }
 }
 

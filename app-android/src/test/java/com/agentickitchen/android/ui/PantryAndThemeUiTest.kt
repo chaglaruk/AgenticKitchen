@@ -1,5 +1,6 @@
 package com.agentickitchen.android.ui
 
+import androidx.compose.ui.graphics.luminance as relativeLuminance
 import com.agentickitchen.android.L
 import com.agentickitchen.shared.models.PantryIntelSignal
 import org.junit.Assert.assertEquals
@@ -7,6 +8,16 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class PantryAndThemeUiTest {
+    @Test
+    fun shoppingWarningTextHasReadableContrastOnEveryDialogSurface() {
+        for (theme in ThemeCatalog) {
+            val text = theme.colors.onSurface.relativeLuminance()
+            val background = theme.colors.surface.relativeLuminance()
+            val ratio = (maxOf(text, background) + 0.05f) / (minOf(text, background) + 0.05f)
+            org.junit.Assert.assertTrue("Low contrast in ${theme.id}: $ratio", ratio >= 4.5f)
+        }
+    }
+
     @Test
     fun themeIdsResolveToTheApprovedVisualSystems() {
         assertEquals(ThemePreference.MODERN_MINIMAL_A.storageValue, themeSpec("editorial-light").id)

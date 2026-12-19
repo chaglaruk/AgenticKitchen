@@ -46,6 +46,7 @@ import com.agentickitchen.shared.scheduler.TargetTimeResolver
 import com.agentickitchen.android.data.preferences.AppPreferences
 import com.agentickitchen.android.ai.AiProviderFactory
 import com.agentickitchen.android.ai.FirebaseAppCheckFailures
+import com.agentickitchen.android.ai.FirebaseSetupFailure
 import com.agentickitchen.android.ai.ProviderFailure
 import com.agentickitchen.android.ai.ProviderFailureCategory
 import com.agentickitchen.android.ai.RecipeImportUrlLoader
@@ -251,7 +252,7 @@ sealed interface ShoppingImportState {
     ) : ShoppingImportState {
         val isReceipt: Boolean get() = source == "receipt"
     }
-    data class Error(val message: String) : ShoppingImportState
+    data class Error(val message: String, val managedSetupRequired: Boolean = false) : ShoppingImportState
 }
 
 sealed interface RecipeImportState {
@@ -349,6 +350,9 @@ internal fun aiConnectionStatusFor(result: AiResult<*>): AiConnectionStatus = wh
     is AiResult.Success -> AiConnectionStatus.CONNECTED
     is AiResult.Failure -> when (result.type) {
         AiFailureType.MissingCredential -> AiConnectionStatus.NOT_CONFIGURED
+        AiFailureType.ProviderUnavailable -> if (FirebaseSetupFailure.matches(result)) {
+            AiConnectionStatus.NOT_CONFIGURED
+        } else AiConnectionStatus.NETWORK_FAILURE
         AiFailureType.Unauthorized -> AiConnectionStatus.INVALID_KEY
         AiFailureType.QuotaExceeded, AiFailureType.RateLimited -> AiConnectionStatus.QUOTA_UNAVAILABLE
         else -> AiConnectionStatus.NETWORK_FAILURE
@@ -383,8 +387,20 @@ internal fun appVerificationMessage(isTr: Boolean, debug: Boolean): String = whe
     else -> "App verification failed. Check that you have the latest version from Google Play."
 }
 
+internal fun managedSetupMessage(isTr: Boolean, debug: Boolean, disabled: Boolean): String = when {
+    !debug && isTr -> "Yapay zekâ hizmeti henüz kullanıma hazır değil."
+    !debug -> "The AI service is not set up for this app yet."
+    disabled && isTr -> "Gerekli bir API devre dışı. Firebase AI Logic için etkin API’leri kontrol et."
+    disabled -> "A required API is disabled. Check the enabled APIs for Firebase AI Logic."
+    isTr -> "Firebase AI Logic’te Gemini Developer API kurulumunu kontrol et."
+    else -> "Check the Gemini Developer API setup in Firebase AI Logic."
+}
+
 internal fun readerSafeAiError(error: Throwable?): String {
     if (error is AiRequestException) {
+        if (FirebaseSetupFailure.matches(error.failure)) {
+            return managedSetupMessage(L.isTr, BuildConfig.DEBUG, error.failure.technicalMessage == FirebaseSetupFailure.DISABLED)
+        }
         if (BuildConfig.DEBUG && error.failure.technicalMessage == FirebaseAppCheckFailures.CONCURRENT_REJECTION) {
             return if (L.isTr) "İstek tamamlanamadı. Aynı sırada Firebase App Check doğrulaması da reddedildi. Bu kurulumun debug kaydını kontrol et."
             else "The request failed. Firebase App Check also rejected a verification attempt. Check this installation’s debug registration."
@@ -933,6 +949,17 @@ class AppViewModel(
                 usages.sumOf { InventoryUnits.normalize(it.plannedQuantity, it.unit).quantity }
             }
 
+    private fun shoppingImportError(error: Throwable): ShoppingImportState.Error {
+        val setupRequired = error is AiRequestException && FirebaseSetupFailure.matches(error.failure)
+        val message = readerSafeCurrentProviderError(error)
+        val hint = when {
+            !setupRequired -> ""
+            L.isTr -> " Ürünleri kilere elle ekleyebilirsin."
+            else -> " You can add items to the pantry manually."
+        }
+        return ShoppingImportState.Error(message + hint, managedSetupRequired = setupRequired)
+    }
+
     fun importShoppingText(text: String, mode: ShoppingImportMode) {
         if (text.isBlank() || _shoppingImportState.value == ShoppingImportState.Loading) return
         parseShoppingTextLocally(text, L.isTr)?.let { candidates ->
@@ -951,7 +978,7 @@ class AppViewModel(
                 throw error
             } catch (error: Exception) {
                 ensureActive()
-                _shoppingImportState.value = ShoppingImportState.Error(readerSafeCurrentProviderError(error))
+                _shoppingImportState.value = shoppingImportError(error)
             }
         }
     }
@@ -983,7 +1010,7 @@ class AppViewModel(
                 throw error
             } catch (error: Exception) {
                 ensureActive()
-                _shoppingImportState.value = ShoppingImportState.Error(readerSafeCurrentProviderError(error))
+                _shoppingImportState.value = shoppingImportError(error)
             }
         }
     }

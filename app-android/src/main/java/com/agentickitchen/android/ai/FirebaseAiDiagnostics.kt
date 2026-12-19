@@ -4,6 +4,15 @@ import android.util.Log
 import com.agentickitchen.shared.ai.AiFailureType
 import com.agentickitchen.shared.ai.AiResult
 
+internal object FirebaseSetupFailure {
+    const val NOT_CONFIGURED = "firebase_ai_not_configured"
+    const val DISABLED = "firebase_ai_disabled"
+
+    fun matches(failure: AiResult.Failure): Boolean =
+        failure.type == AiFailureType.ProviderUnavailable && !failure.retryable &&
+            (failure.technicalMessage == NOT_CONFIGURED || failure.technicalMessage == DISABLED)
+}
+
 /**
  * Release-visible, metadata-only diagnostics for Firebase AI transport calls.
  *
@@ -32,8 +41,8 @@ object FirebaseAiDiagnostics {
             FirebaseAppCheckFailures.REJECTED -> "APP_CHECK_REJECTED"
             FirebaseAppCheckFailures.CONCURRENT_REJECTION -> "APP_CHECK_REJECTED_DURING_REQUEST"
             "firebase_app_check_or_permission" -> "PERMISSION_MISSING"
-            "firebase_ai_not_configured" -> "API_NOT_CONFIGURED"
-            "firebase_ai_disabled" -> "SERVICE_DISABLED"
+            FirebaseSetupFailure.NOT_CONFIGURED -> "API_NOT_CONFIGURED"
+            FirebaseSetupFailure.DISABLED -> "SERVICE_DISABLED"
             else -> "SERVER_EXCEPTION"
         }
         AiFailureType.QuotaExceeded, AiFailureType.RateLimited -> "QUOTA_EXCEEDED"
