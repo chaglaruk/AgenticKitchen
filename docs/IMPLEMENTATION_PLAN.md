@@ -4,7 +4,7 @@ Status terms are strict: **Implemented and integrated** means a production entry
 
 ## Receipt import (2026-12-19)
 
-Shopping → Receipt opens an in-memory camera or gallery preview. Sending an image requires confirmation. Firebase AI and direct Gemini use a receipt schema. A separate review step adds selected amounts to pantry stock. Cancel, incomplete selected rows and incompatible units must leave inventory untouched. Physical camera, gallery and live managed AI verification remain pending on Pixel 4a. Meal planning is deferred.
+Shopping → Receipt opens an in-memory camera or gallery preview. Sending an image requires confirmation. Firebase AI and direct Gemini use a receipt schema. A separate review step adds selected amounts to pantry stock. Cancel, incomplete selected rows and incompatible units must leave inventory untouched. The Pixel 4a operator report for `35acf6c` records camera open/cancel, gallery, preview, consent and no inventory change after failure. The Firebase request failed alongside an App Check 403. Successful extraction, review and persistence on a physical device remain unverified. See [debug receipt verification](FIREBASE_AI_SETUP.md#debug-receipt-verification). Meal planning is deferred.
 
 Use [the synthetic receipt](qa/receipt-sample.png) to check 2,000 ml of milk, six eggs, 450 g of tomatoes and two pasta rows adding up to 750 g. Bread has a price only and requires a correction or exclusion. Detergent, bag, discount, totals, VAT and payment must be excluded. Check both cancellation and persistence on a test inventory.
 

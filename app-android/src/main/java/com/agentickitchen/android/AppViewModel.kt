@@ -45,6 +45,7 @@ import com.agentickitchen.shared.inventory.PantryLocation
 import com.agentickitchen.shared.scheduler.TargetTimeResolver
 import com.agentickitchen.android.data.preferences.AppPreferences
 import com.agentickitchen.android.ai.AiProviderFactory
+import com.agentickitchen.android.ai.FirebaseAppCheckFailures
 import com.agentickitchen.android.ai.ProviderFailure
 import com.agentickitchen.android.ai.ProviderFailureCategory
 import com.agentickitchen.android.ai.RecipeImportUrlLoader
@@ -375,8 +376,22 @@ internal fun activeRecipeState(
     shortages = shortages
 )
 
+internal fun appVerificationMessage(isTr: Boolean, debug: Boolean): String = when {
+    debug && isTr -> "Uygulama doğrulanamadı. Firebase App Check'te bu kurulumun debug kaydını kontrol et."
+    debug -> "App verification failed. Check this installation’s debug registration in Firebase App Check."
+    isTr -> "Uygulama doğrulanamadı. Google Play'den yüklediğin uygulamanın güncel olduğundan emin ol."
+    else -> "App verification failed. Check that you have the latest version from Google Play."
+}
+
 internal fun readerSafeAiError(error: Throwable?): String {
     if (error is AiRequestException) {
+        if (BuildConfig.DEBUG && error.failure.technicalMessage == FirebaseAppCheckFailures.CONCURRENT_REJECTION) {
+            return if (L.isTr) "İstek tamamlanamadı. Aynı sırada Firebase App Check doğrulaması da reddedildi. Bu kurulumun debug kaydını kontrol et."
+            else "The request failed. Firebase App Check also rejected a verification attempt. Check this installation’s debug registration."
+        }
+        if (error.failure.technicalMessage == FirebaseAppCheckFailures.REJECTED) {
+            return appVerificationMessage(L.isTr, BuildConfig.DEBUG)
+        }
         if (error.failure.technicalMessage == "request_too_large") {
             return if (L.isTr) "Fotoğraf gönderilemeyecek kadar büyük. Daha küçük bir fotoğraf seç." else "The photo is too large to send. Choose a smaller photo."
         }

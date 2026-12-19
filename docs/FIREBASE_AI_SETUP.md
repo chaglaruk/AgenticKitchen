@@ -72,6 +72,18 @@ Treat the debug token as a secret operational value:
 - never paste it into chat, issue/PR text, screenshots, QA XML, or evidence archives;
 - revoke it if exposed.
 
+### Debug receipt verification
+
+If a receipt fails with HTTP 403, check the project and Android app selected by the installed build against the local Firebase configuration. Verify the debug registration for that installation. A package name or an older phone's registration alone does not establish authorization. Preserve the installation and app data. Never disable enforcement or switch credentials to make this check pass.
+
+The Firebase debug SDK can print the secret on startup and on exchange failure. Do not save or forward unfiltered logcat. Collect only the current app process's `AKFirebaseAI` metadata. The debug observer watches the existing exchange task. It never requests another token, reads the token value or changes the task result.
+
+- `APP_CHECK_REJECTED` indicates explicit App Check or attestation rejection in the AI error chain.
+- `APP_CHECK_REJECTED_DURING_REQUEST` indicates a separate debug exchange rejection during the failed call. Another Firebase operation could have triggered it.
+- A generic 403 or `SERVER_EXCEPTION` alone cannot establish an App Check failure. `REQUEST` alone cannot establish model execution.
+
+After authorization, submit only the [synthetic receipt](qa/receipt-sample.png). Verify a fresh `kind=RECEIPT result=SUCCESS` and inspect every returned row before testing inventory confirmation.
+
 ### Release builds
 
 Release builds use `PlayIntegrityAppCheckProviderFactory`. Configure the Android app in App Check for Play Integrity before a production release. Verify the Play-distributed signing/package configuration rather than assuming a sideloaded debug build proves production attestation.

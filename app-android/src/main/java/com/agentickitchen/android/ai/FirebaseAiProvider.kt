@@ -343,6 +343,7 @@ Return only valid JSON for the app's shopping import schema.""",
         if (image != null && image.bytes.size > MAX_INLINE_IMAGE_BYTES) {
             return failure(AiFailureType.InvalidResponse, false, "request_too_large")
         }
+        val before = FirebaseAppCheckFailures.checkpoint()
         return try {
             val response = withTimeout(requestTimeoutMillis) {
                 gateway.generate(kind, prompt, image)
@@ -360,8 +361,12 @@ Return only valid JSON for the app's shopping import schema.""",
             failure(AiFailureType.Timeout, true)
         } catch (_: InvalidAPIKeyException) {
             failure(AiFailureType.Unauthorized, false)
-        } catch (_: PermissionMissingException) {
-            failure(AiFailureType.ProviderUnavailable, false, "firebase_app_check_or_permission")
+        } catch (error: PermissionMissingException) {
+            failure(
+                AiFailureType.ProviderUnavailable,
+                false,
+                FirebaseAppCheckFailures.classify(error, before) ?: "firebase_app_check_or_permission"
+            )
         } catch (_: APINotConfiguredException) {
             failure(AiFailureType.ProviderUnavailable, false, "firebase_ai_not_configured")
         } catch (_: ServiceDisabledException) {
@@ -370,12 +375,15 @@ Return only valid JSON for the app's shopping import schema.""",
             failure(AiFailureType.SafetyBlocked, false)
         } catch (_: ContentBlockedException) {
             failure(AiFailureType.SafetyBlocked, false)
-        } catch (_: ServerException) {
-            failure(AiFailureType.ProviderUnavailable, true)
+        } catch (error: ServerException) {
+            val rejection = FirebaseAppCheckFailures.classify(error, before)
+            failure(AiFailureType.ProviderUnavailable, rejection == null, rejection)
         } catch (_: IOException) {
             failure(AiFailureType.NetworkUnavailable, true)
-        } catch (_: FirebaseAIException) {
-            failure(AiFailureType.Unknown, true, "firebase_ai_exception")
+        } catch (error: FirebaseAIException) {
+            val rejection = FirebaseAppCheckFailures.classify(error, before)
+            if (rejection != null) failure(AiFailureType.ProviderUnavailable, false, rejection)
+            else failure(AiFailureType.Unknown, true, "firebase_ai_exception")
         } catch (_: Exception) {
             failure(AiFailureType.Unknown, true)
         }

@@ -29,6 +29,8 @@ object FirebaseAiDiagnostics {
      */
     internal fun categoryFor(type: AiFailureType, technical: String? = null): String = when (type) {
         AiFailureType.ProviderUnavailable -> when (technical) {
+            FirebaseAppCheckFailures.REJECTED -> "APP_CHECK_REJECTED"
+            FirebaseAppCheckFailures.CONCURRENT_REJECTION -> "APP_CHECK_REJECTED_DURING_REQUEST"
             "firebase_app_check_or_permission" -> "PERMISSION_MISSING"
             "firebase_ai_not_configured" -> "API_NOT_CONFIGURED"
             "firebase_ai_disabled" -> "SERVICE_DISABLED"
